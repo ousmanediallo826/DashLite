@@ -59,12 +59,66 @@ const std::string_view toString(const OrderStatus& order)
     }
     return "???";
 }
+
+
+// Step 2: Customer (20 min)
+
+class Customer
+{
+    public:
+        Customer(int customerId, const std::string& n, Location h)
+        : id{ customerId }, name{ n }, home{ h }
+        {
+            assert(!name.empty() && "Name should not be empty");
+        }
+        Customer(int customerId, const std::string& n)
+        :  id(customerId), name(n), home{0.0, 0.0} {};
+
+        int getId() const 
+        {
+            return id;
+        }
+        const std::string& getName() const 
+        {
+            return name;
+        }
+        const Location& getHome() const 
+        {
+            return home;
+        }
+
+
+    private:
+        int id;
+        std::string name;
+        Location home;
+};
+
+
+
+
+
+
+
+
+
+
+
 int main()
 {
     std::cout << std::fixed << std::setprecision(2) << basePayDollars << perKmDollars << maxDashers << '\n';;
 
     std::cout << distanceKm(Location{ 0.0, 0.0 }, Location{ 3.0, 4.0 }) <<'\n';
-    std::cout << toString(DasherStatus::onDelivery);
+    std::cout << toString(DasherStatus::onDelivery) << '\n';
+
+     Customer s1{ 0, "Maya", Location{ 4.0, 4.0 } };
+     std::cout << s1.getId() << ": " << s1.getName() << ": " ;
+     std::cout << s1.getHome().xkm << ", " << s1.getHome().ykm << '\n';
+
+     Customer s2{ 1, "Leo" } ;
+
+     std::cout << s2.getId() << ": " << s2.getName() << ": " ;         
+     std::cout << s2.getHome().xkm << ", " << s2.getHome().ykm << '\n';
 
     return 0;
 }
