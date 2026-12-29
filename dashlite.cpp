@@ -8,7 +8,7 @@
 #include <iomanip>
 
 
-constexpr double basePayDollars{3.0};
+// constexpr double basePayDollars{3.0};
 constexpr double perKmDollars{1.5};
 constexpr int maxDashers{10};
 
@@ -218,74 +218,164 @@ class Orders
 
 
 
+// Step 4: Dasher (40 min)
 
-
-
-
-
-
-int main()
+class Dasher
 {
+    public:
+    Dasher(int dasherId, std::string& n, double minPay = 5.0)
+    : id{ dasherId}, name{ n }, minPayDollars{ minPay }
+    {
+        assert(!name.empty() && "Name should not be empty.");
 
-    // 1. Construct an Orders object (adjust arguments to match your constructor)
-    Location pickup{0.0, 0.0};
-    Location dropoff{3.0, 4.0}; // distanceKm = 5.0
-   Orders order(101, "Alice", "Joe's Pizza", pickup, dropoff, basePayDollars); // payDollars = 3.00 + 1.50 * 5.0 = 10.50
+        if(minPay < 5.0) { minPay = 5.0;}
+        
+    }
 
-    // 2. Verify initial state & getters
-    assert(order.getId() == 101);
-    assert(order.getStatus() == OrderStatus::waiting);
-    assert(order.getOffered() == -1);
-    assert(order.getAssignedDasher() == -1);
-    assert(order.getPayDollars() == 10.50);
+    bool goOnline(Location& loc)
+    {
+        if(status != DasherStatus::offline) { return false;}
+        location = {loc.xkm, loc.ykm};
+        status = DasherStatus::available;
+        return true;
 
-    // 3. Test invalid transitions from 'waiting' (must return false)
-    assert(!order.accept());
-    assert(!order.decline());
-    assert(!order.pickUp());
-    assert(!order.deliver());
+    }
 
-    // 4. Offer to Dasher 0, then decline
-    assert(order.offerTo(0));
-    assert(order.getStatus() == OrderStatus::offered);
-    assert(order.getOffered() == 0);
+    bool goOffline() 
+    {
+        if(status == DasherStatus::onDelivery) { return false;}
+        status = DasherStatus::offline;
+        return true;
+    }
 
-    // Cannot offer again while already offered
-    assert(!order.offerTo(1));
+    bool startDelivery(int oderId, Location pickup)
+    {
+        if(status != DasherStatus::available) { return false;}
+        currentOrderId =oderId;
+        status = DasherStatus::onDelivery;
+        location = pickup;
+        return true;
 
-    assert(order.decline());
-    assert(order.getStatus() == OrderStatus::waiting);
-    assert(order.getOffered() == -1);
-    assert(order.wasDeclinedBy(0));
-    assert(!order.wasDeclinedBy(1));
+    }
+    bool finishDelivery(double pay, Location dropoff)
+    {
+        if(status != DasherStatus::onDelivery) { return false;}
+        earningDollars += pay;
+        deliveries = deliveries + 1;
+        location = dropoff;
+        currentOrderId = -1;
+        status = DasherStatus::available;
+        return true;
+    }
+    bool wouldAccept(const Orders& o) const
+    {
+        return o.getPayDollars() >= minPayDollars;
+    }
+    int getId() const 
+    {
+        return id;
+    }
 
-    // 5. Verify Dasher 0 cannot be offered the same order again
-    assert(!order.offerTo(0));
-    assert(order.getStatus() == OrderStatus::waiting);
+    const std::string& getName() const 
+    {
+        return name;
+    }
+    Location getLocation() const 
+    {
+        return location;
+    }
+    DasherStatus getStatus() const 
+    {
+        return status;
+    }
+    double getMinimumPay() const 
+    {
+        return minPayDollars;
+    }
+    int getDeliveries() const 
+    {
+        return deliveries;
+    }
+    double getEarnings() const 
+    {
+        return earningDollars;
+    }
 
-    // 6. Offer to Dasher 1 and complete full delivery lifecycle
-    assert(order.offerTo(1));
-    assert(order.accept());
-    assert(order.getStatus() == OrderStatus::assigned);
-    assert(order.getAssignedDasher() == 1);
 
-    // Cannot deliver before picking up
-    assert(!order.deliver());
+    private:
+        int id;
+        std::string name;
+        double minPayDollars;
+        Location location{};
+        DasherStatus status{ DasherStatus::offline };
+        int deliveries{ 0 };
+        double earningDollars{ 0.0 };
+        int currentOrderId{ -1 };
+};
 
-    assert(order.pickUp());
-    assert(order.getStatus() == OrderStatus::pickedUp);
 
-    assert(order.deliver());
-    assert(order.getStatus() == OrderStatus::delivered);
 
-    // 7. Verify no further actions work after 'delivered'
-    assert(!order.offerTo(2));
-    assert(!order.decline());
-    assert(!order.accept());
-    assert(!order.pickUp());
-    assert(!order.deliver());
 
-    std::cout << "All Orders tests passed!\n";
+
+
+
+bool isSameMoney(double a, double b) {
+return std::fabs(a - b) < 1e-6;       
+   }                                 
+ int main()
+     {
+        Location startLoc{1.0, 2.0};
+    Location pickupLoc{3.0, 4.0};
+    Location dropoffLoc{5.0, 6.0};
+
+    std::string dasherName = "Alex";
+    Dasher d(101, dasherName, 8.00);
+
+    // Verify initial state & getters
+    assert(d.getId() == 101);
+    assert(d.getName() == "Alex");
+    assert(isSameMoney(d.getMinimumPay(), 8.00));
+    assert(d.getDeliveries() == 0);
+    assert(isSameMoney(d.getEarnings(), 0.00));
+    assert(d.getStatus() == DasherStatus::offline);
+
+    // 2. Test order acceptance ($8.00 min: decline $4.50, accept $10.50 & $8.00)
+    // Identical pickup & dropoff (distance = 0) makes payDollars == baseDollars
+    Orders lowOrder(1, "Sam", "Joe's Pizza", pickupLoc, pickupLoc, 4.50);
+    Orders goodOrder(2, "Jordan", "Taco Spot", pickupLoc, pickupLoc, 10.50);
+    Orders exactMinOrder(3, "Taylor", "Burger Barn", pickupLoc, pickupLoc, 8.00);
+
+    assert(!d.wouldAccept(lowOrder));
+    assert(d.wouldAccept(goodOrder));
+    assert(d.wouldAccept(exactMinOrder));
+
+    // 3. Test invalid transitions while offline
+    assert(!d.startDelivery(goodOrder.getId(), pickupLoc));
+    assert(!d.finishDelivery(10.50, dropoffLoc));
+
+    // 4. Go Online
+    assert(d.goOnline(startLoc));
+    assert(d.getStatus() == DasherStatus::available);
+    assert(!d.goOnline(dropoffLoc));
+
+    // 5. Start Delivery & verify goOffline() returns false mid-delivery
+    assert(d.startDelivery(goodOrder.getId(), pickupLoc));
+    assert(d.getStatus() == DasherStatus::onDelivery);
+    assert(!d.goOffline());
+    assert(d.getStatus() == DasherStatus::onDelivery);
+
+    // 6. Finish Delivery & verify updated earnings, deliveries, and status
+    assert(d.finishDelivery(10.50, dropoffLoc));
+    assert(d.getStatus() == DasherStatus::available);
+    assert(d.getDeliveries() == 1);
+    assert(isSameMoney(d.getEarnings(), 10.50));
+
+    // 7. Go Offline now that delivery is complete
+    assert(d.goOffline());
+    assert(d.getStatus() == DasherStatus::offline);
+
+    std::cout << "All Dasher tests passed!\n";
+
     return 0;
 
 }
