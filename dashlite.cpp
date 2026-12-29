@@ -7,8 +7,7 @@
 #include <cmath>
 #include <iomanip>
 
-
-// constexpr double basePayDollars{3.0};
+ constexpr double basePayDollars{3.0};
 constexpr double perKmDollars{1.5};
 constexpr int maxDashers{10};
 
@@ -223,7 +222,7 @@ class Orders
 class Dasher
 {
     public:
-    Dasher(int dasherId, std::string& n, double minPay = 5.0)
+    Dasher(int dasherId, const std::string& n, double minPay = 5.0)
     : id{ dasherId}, name{ n }, minPayDollars{ minPay }
     {
         assert(!name.empty() && "Name should not be empty.");
@@ -315,6 +314,87 @@ class Dasher
 
 
 
+//  Step 5: Platform storage (30 min)
+
+class Platform
+{
+    public:
+        Platform() = default;
+        Platform(const Platform&) = delete;
+        Platform& operator=(const Platform&) = delete;
+
+
+        int addCustomer(const std::string& name, Location home)
+        {
+            int newId = static_cast<int>(customers.size());
+            customers.push_back(Customer{newId, name, home});
+            return newId;
+        }
+        int addDasher(const std::string& name, double minPay = 5.0)
+        {
+            assert(dashers.size() < maxDashers);
+            int newId = static_cast<int>(dashers.size());
+            dashers.push_back(Dasher{newId, name, minPay});
+            return newId;
+        }
+
+        int submitOrder(int customerId, const std::string& restaurant, Location pickup)
+
+        {
+            assert(customerId >= 0 && static_cast<std::size_t>(customerId) < customers.size());
+            const Customer& cust = customers[static_cast<std::size_t>(customerId)];
+            const std::string& custName = cust.getName();
+            Location dropoff = cust.getHome();
+            int newId = static_cast<int>(orders.size());
+            orders.push_back(Orders{newId, custName, restaurant, pickup, dropoff, basePayDollars});
+
+            std::cout << "order #" << newId
+            << " submitted by " << cust.getName()
+            << " ($" << std::fixed << std::setprecision(2)
+            << orders.back().getPayDollars() << ")\n";
+
+            return newId;
+
+        }
+
+        void dasherOnline(int dasherId, Location where)
+        {
+            Dasher& d = dasherAt(dasherId);
+            bool ok = d.goOnline(where);
+            if (ok) {
+                std::cout << "Dasher #" << dasherId << " (" << d.getName() << ") is now online.\n";
+            } else {
+                std::cout << "Dasher #" << dasherId << " (" << d.getName() << ") could not go online.\n";
+            }
+        }
+
+        void dasherOffline(int dasherId)
+            {
+                Dasher& d = dasherAt(dasherId);
+                bool ok = d.goOffline();
+                if (ok) {
+                    std::cout << "Dasher #" << dasherId << " (" << d.getName()
+                     << ") is now offline.\n";
+                } else {
+                    std::cout << "Dasher #" << dasherId << " (" << d.getName()
+                     << ") could not go offline (currently on delivery).\n";
+                }
+            }
+
+
+
+    private:
+        std::vector<Customer> customers{};
+        std::vector<Dasher> dashers{};
+        std::vector<Orders> orders{};
+        Dasher& dasherAt(int id)
+        {
+            assert(id >= 0 && static_cast<std::size_t>(id)  < dashers.size());
+            return dashers[static_cast<std::size_t>(id)];
+        }
+
+};
+
 
 
 
@@ -322,60 +402,39 @@ class Dasher
 bool isSameMoney(double a, double b) {
 return std::fabs(a - b) < 1e-6;       
    }                                 
- int main()
-     {
-        Location startLoc{1.0, 2.0};
-    Location pickupLoc{3.0, 4.0};
-    Location dropoffLoc{5.0, 6.0};
 
-    std::string dasherName = "Alex";
-    Dasher d(101, dasherName, 8.00);
+   int main() {
+    Platform app;
 
-    // Verify initial state & getters
-    assert(d.getId() == 101);
-    assert(d.getName() == "Alex");
-    assert(isSameMoney(d.getMinimumPay(), 8.00));
-    assert(d.getDeliveries() == 0);
-    assert(isSameMoney(d.getEarnings(), 0.00));
-    assert(d.getStatus() == DasherStatus::offline);
+    // 1. Verify adding 3 dashers returns IDs 0, 1, and 2
+    int d0 = app.addDasher("Alex", 8.00);
+    int d1 = app.addDasher("Sam");        // Uses default minPay = 5.0
+    int d2 = app.addDasher("Jordan", 6.50);
 
-    // 2. Test order acceptance ($8.00 min: decline $4.50, accept $10.50 & $8.00)
-    // Identical pickup & dropoff (distance = 0) makes payDollars == baseDollars
-    Orders lowOrder(1, "Sam", "Joe's Pizza", pickupLoc, pickupLoc, 4.50);
-    Orders goodOrder(2, "Jordan", "Taco Spot", pickupLoc, pickupLoc, 10.50);
-    Orders exactMinOrder(3, "Taylor", "Burger Barn", pickupLoc, pickupLoc, 8.00);
+    assert(d0 == 0);
+    assert(d1 == 1);
+    assert(d2 == 2);
 
-    assert(!d.wouldAccept(lowOrder));
-    assert(d.wouldAccept(goodOrder));
-    assert(d.wouldAccept(exactMinOrder));
+    // 2. Add customer Maya and submit an order
+    // (Adjust pickup/home distance if needed so payDollars equals $10.50)
+    Location mayaHome{3.0, 4.0};
+    Location restaurantLoc{0.0, 0.0}; // 5.0 km away if distanceKm is Euclidean
 
-    // 3. Test invalid transitions while offline
-    assert(!d.startDelivery(goodOrder.getId(), pickupLoc));
-    assert(!d.finishDelivery(10.50, dropoffLoc));
+    int mayaId = app.addCustomer("Maya", mayaHome);
+    assert(mayaId == 0);
 
-    // 4. Go Online
-    assert(d.goOnline(startLoc));
-    assert(d.getStatus() == DasherStatus::available);
-    assert(!d.goOnline(dropoffLoc));
+    int orderId = app.submitOrder(mayaId, "Joe's Pizza", restaurantLoc);
+    assert(orderId == 0);
+    // Expected console output: order #0 submitted by Maya ($10.50)
 
-    // 5. Start Delivery & verify goOffline() returns false mid-delivery
-    assert(d.startDelivery(goodOrder.getId(), pickupLoc));
-    assert(d.getStatus() == DasherStatus::onDelivery);
-    assert(!d.goOffline());
-    assert(d.getStatus() == DasherStatus::onDelivery);
+    // 3. Test dasherOnline and dasherOffline controls
+    app.dasherOnline(d0, restaurantLoc);  // Should succeed
+    app.dasherOnline(d0, restaurantLoc);  // Should refuse (already online)
+    app.dasherOffline(d0);                // Should succeed
 
-    // 6. Finish Delivery & verify updated earnings, deliveries, and status
-    assert(d.finishDelivery(10.50, dropoffLoc));
-    assert(d.getStatus() == DasherStatus::available);
-    assert(d.getDeliveries() == 1);
-    assert(isSameMoney(d.getEarnings(), 10.50));
+    // 4. Verify copy constructor is deleted (uncomment to test compiler error, then re-comment)
+    // Platform copy{ app };
 
-    // 7. Go Offline now that delivery is complete
-    assert(d.goOffline());
-    assert(d.getStatus() == DasherStatus::offline);
-
-    std::cout << "All Dasher tests passed!\n";
-
+    std::cout << "All Step 5 Platform tests passed!\n";
     return 0;
-
 }
