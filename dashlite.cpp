@@ -200,6 +200,16 @@ class Orders
         OrderStatus getStatus() const {
         return status;
        }
+       const std::string& getCustomerName() const
+{
+    return customerName;
+}
+
+const std::string& getRestaurant() const
+{
+    return restaurant;
+}
+
 
     private:
         int id;
@@ -382,6 +392,108 @@ class Platform
             }
 
 
+            void dispatch()
+{
+    for (Orders& o : orders)
+    {
+        while (o.getStatus() == OrderStatus::waiting)
+        {
+            int dasherId = nearestFreeDasher(o);
+            if (dasherId == -1) {
+                std::cout << "order #" << o.getId() << " still waiting (no available dasher)\n";
+                break;
+            }
+
+            Dasher& d = dasherAt(dasherId);
+            double dist = distanceKm(d.getLocation(), o.getPickedUpLocation());
+
+            o.offerTo(dasherId);
+            std::cout << "order #" << o.getId()
+                      << " offered to " << d.getName()
+                      << " (" << std::fixed << std::setprecision(2) << dist << " km): ";
+
+            if (d.wouldAccept(o)) {
+                o.accept();
+                d.startDelivery(o.getId(), o.getPickedUpLocation());
+                std::cout << "accepted\n";
+            } else {
+                o.decline();
+                std::cout << "declined\n";
+            }
+        }
+    }
+}
+
+    void pickUp(int orderId)
+{
+    assert(orderId >= 0 && static_cast<std::size_t>(orderId) < orders.size());
+    Orders& o = orders[static_cast<std::size_t>(orderId)];
+
+    if (o.pickUp()) {
+        std::cout << "order #" << orderId << " picked up\n";
+    } else {
+        std::cout << "order #" << orderId << " cannot be picked up (status: "
+                  << toString(o.getStatus()) << ")\n";
+    }
+}
+
+void deliver(int orderId)
+{
+    assert(orderId >= 0 && static_cast<std::size_t>(orderId) < orders.size());
+    Orders& o = orders[static_cast<std::size_t>(orderId)];
+
+    if (!o.deliver()) {
+        std::cout << "order #" << orderId << " cannot be delivered (status: "
+                  << toString(o.getStatus()) << ")\n";
+        return;
+    }
+
+    int dasherId = o.getAssignedDasher();
+    Dasher& d = dasherAt(dasherId);
+    d.finishDelivery(o.getPayDollars(), o.getDropOffLocation());
+
+    std::cout << "order #" << orderId << " delivered by " << d.getName() << "\n";
+}
+
+void report() const
+{
+    double totalDeliveredPaid = 0.0;
+
+    std::cout << "=== Orders ===\n";
+    for (const Orders& o : orders)
+    {
+        std::string dasherLabel = (o.getAssignedDasher() == -1)
+            ? "none"
+            : dashers[static_cast<std::size_t>(o.getAssignedDasher())].getName();
+
+        std::cout << "order #" << o.getId()
+                  << " | " << o.getRestaurant()
+                  << " | customer: " << o.getCustomerName()
+                  << " | $" << std::fixed << std::setprecision(2) << o.getPayDollars()
+                  << " | status: " << toString(o.getStatus())
+                  << " | dasher: " << dasherLabel << "\n";
+
+        if (o.getStatus() == OrderStatus::delivered) {
+            totalDeliveredPaid += o.getPayDollars();
+        }
+    }
+
+    std::cout << "=== Dashers ===\n";
+    for (const Dasher& d : dashers)
+    {
+        std::cout << d.getName()
+                  << " | status: " << toString(d.getStatus())
+                  << " | deliveries: " << d.getDeliveries()
+                  << " | earnings: $" << std::fixed << std::setprecision(2)
+                  << d.getEarnings() << "\n";
+    }
+
+    std::cout << "Total paid for delivered orders: $"
+              << std::fixed << std::setprecision(2) << totalDeliveredPaid << "\n";
+}
+
+
+
 
     private:
         std::vector<Customer> customers{};
@@ -393,6 +505,30 @@ class Platform
             return dashers[static_cast<std::size_t>(id)];
         }
 
+        int nearestFreeDasher(const Orders& o) const
+        {
+            int bestId = -1;
+            double bestDist = std::numeric_limits<double>::max();
+
+            for (const Dasher& d : dashers)
+    {
+        if (d.getStatus() != DasherStatus::available) {
+            continue;
+        }
+        if (o.wasDeclinedBy(d.getId())) {
+            continue;
+        }
+
+        double dist = distanceKm(d.getLocation(), o.getPickedUpLocation());
+        if (dist < bestDist) {
+            bestDist = dist;
+            bestId = d.getId();
+        }
+    }
+
+    return bestId;
+}
+
 };
 
 
@@ -401,40 +537,57 @@ class Platform
 
 bool isSameMoney(double a, double b) {
 return std::fabs(a - b) < 1e-6;       
-   }                                 
+   } ;                                
+
+
 
    int main() {
     Platform app;
 
-    // 1. Verify adding 3 dashers returns IDs 0, 1, and 2
-    int d0 = app.addDasher("Alex", 8.00);
-    int d1 = app.addDasher("Sam");        // Uses default minPay = 5.0
-    int d2 = app.addDasher("Jordan", 6.50);
+    // 1. Register customers
+    int maya = app.addCustomer("Maya", Location{0.0, 4.0});
+    int leo  = app.addCustomer("Leo",  Location{5.0, 5.0});
 
-    assert(d0 == 0);
-    assert(d1 == 1);
-    assert(d2 == 2);
+    // 2. Register dashers (Alex requires $15.00 min; Sam accepts $6.00 min)
+    int alex = app.addDasher("Alex", 15.00);
+    int sam  = app.addDasher("Sam",   6.00);
 
-    // 2. Add customer Maya and submit an order
-    // (Adjust pickup/home distance if needed so payDollars equals $10.50)
-    Location mayaHome{3.0, 4.0};
-    Location restaurantLoc{0.0, 0.0}; // 5.0 km away if distanceKm is Euclidean
+    // 3. Bring dashers online at their starting locations
+    Location pizzaShop{0.0, 0.0};
+    Location tacoSpot{3.0, 4.0};
 
-    int mayaId = app.addCustomer("Maya", mayaHome);
-    assert(mayaId == 0);
+    app.dasherOnline(alex, Location{1.0, 0.0}); // 1.0 km from pizzaShop
+    app.dasherOnline(sam,  Location{2.0, 0.0}); // 2.0 km from pizzaShop
 
-    int orderId = app.submitOrder(mayaId, "Joe's Pizza", restaurantLoc);
-    assert(orderId == 0);
-    // Expected console output: order #0 submitted by Maya ($10.50)
+    // 4. Submit two orders
+    int order0 = app.submitOrder(maya, "Joe's Pizza", pizzaShop);
+    int order1 = app.submitOrder(leo,  "Taco Spot",   tacoSpot);
 
-    // 3. Test dasherOnline and dasherOffline controls
-    app.dasherOnline(d0, restaurantLoc);  // Should succeed
-    app.dasherOnline(d0, restaurantLoc);  // Should refuse (already online)
-    app.dasherOffline(d0);                // Should succeed
+    // 5. First dispatch:
+    // - Order #0 offered to Alex (closest) -> declined (< $15.00), rolls over to Sam -> accepted!
+    // - Order #1 offered to Alex (only free dasher) -> declined (< $15.00), remains waiting
+    std::cout << "\n--- First Dispatch ---\n";
+    app.dispatch();
 
-    // 4. Verify copy constructor is deleted (uncomment to test compiler error, then re-comment)
-    // Platform copy{ app };
+    // 6. Attempt invalid actions mid-delivery
+    std::cout << "\n--- Guardrail Checks ---\n";
+    app.dasherOffline(sam); // Refused: Sam is currently onDelivery
+    app.deliver(order0);    // Refused: Order #0 is assigned, not pickedUp yet
 
-    std::cout << "All Step 5 Platform tests passed!\n";
+    // 7. Complete Order #0 (pickUp -> deliver frees Sam and moves Sam to Maya's home)
+    std::cout << "\n--- Pick Up & Deliver Order #0 ---\n";
+    app.pickUp(order0);
+    app.deliver(order0);
+
+    // 8. Second dispatch: Sam is now available again and picks up waiting Order #1
+    std::cout << "\n--- Second Dispatch ---\n";
+    app.dispatch();
+    app.pickUp(order1);
+    app.deliver(order1);
+
+    // 9. Print final summary report
+    std::cout << "\n--- Final Report ---\n";
+    app.report();
+
     return 0;
 }
